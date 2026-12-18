@@ -1,14 +1,10 @@
 name: OCI A1 Sniper
 
-# Safe for public repos:
-#  - every account-specific value is a SECRET (secrets are masked in logs, vars are not)
-#  - no pull_request trigger, so forks can never get the secrets
-#  - the script redacts OCIDs / IPs / emails from everything it prints
-
+# Account-specific values are stored in GitHub secrets.
 on:
   schedule:
-    # Every 15 min. GitHub cron is best-effort and can start a few minutes late.
-    - cron: "*/15 * * * *"
+    # GitHub schedules are best-effort and may start late.
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -38,7 +34,6 @@ jobs:
       - name: Try to launch instance
         id: snipe
         env:
-          # --- secrets (account specific, never visible in logs) ---
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
           OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
@@ -52,15 +47,17 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-          # --- optional tuning (not secret, visible in logs) ---
           OCI_REGION: ${{ vars.OCI_REGION }}
           SHAPE: ${{ vars.SHAPE }}
           SHAPE_CONFIGS: ${{ vars.SHAPE_CONFIGS }}
           BOOT_VOLUME_GB: ${{ vars.BOOT_VOLUME_GB }}
           DISPLAY_NAME: ${{ vars.DISPLAY_NAME }}
-          RUN_MINUTES: ${{ vars.RUN_MINUTES }}
-          RETRY_INTERVAL_SECONDS: ${{ vars.RETRY_INTERVAL_SECONDS }}
-        run: python oracle_sniper.py
+        run: |
+          # Choose one size per run, alternating across scheduled runs.
+          IFS=',' read -r -a sizes <<< "${SHAPE_CONFIGS:-2:12,1:6}"
+          export SHAPE_CONFIGS="${sizes[$(( (GITHUB_RUN_NUMBER - 1) % ${#sizes[@]} ))]}"
+          export RUN_MINUTES=0
+          python oracle_sniper.py
 
       - name: Disable this workflow (instance obtained)
         if: steps.snipe.outputs.done == 'true'
